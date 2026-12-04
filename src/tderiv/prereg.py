@@ -26,9 +26,9 @@ SANITY = {
 }
 
 MODEL_ROSTER = (
-    "mlx-community/Qwen2.5-3B-Instruct-4bit",
-    "mlx-community/Qwen2.5-7B-Instruct-4bit",
-    "mlx-community/Meta-Llama-3.1-8B-Instruct-4bit",
+    "qwen2.5:7b-instruct",
+    "qwen2.5:14b-instruct",
+    "llama3.1:8b-instruct-q4_K_M",
 )
 
 FLOOR = 0.50              # minimum accuracy on demonstrated structures

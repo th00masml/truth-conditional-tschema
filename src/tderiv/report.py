@@ -40,6 +40,7 @@ def summarize(rows: list[dict], expected_ids: set[str]) -> dict:
             "classes": dict(Counter(r["class"] for r in scored)),
             "derived_form": sum(r["derived_form"] for r in scored),
             "matcher_disagreements": sum(r["matcher_disagreement"] for r in mine),
+            "digests": sorted({r.get("model_digest", "") for r in mine}),
             "by_structure": {name: sum(values) / len(values) for name, values in sorted(structures.items())},
         }
     extra = sorted(set(by_model) - set(prereg.MODEL_ROSTER))
@@ -72,6 +73,8 @@ def render(summary: dict) -> str:
     lines += ["", "## Accuracy by structure", ""]
     for name, m in summary["models"].items():
         lines.append(f"- {name}: " + ", ".join(f"{k} {v:.2f}" for k, v in m["by_structure"].items()))
+    lines += ["", "## Model digests", ""]
+    lines += [f"- {name}: {', '.join(d[:12] or 'unknown' for d in m['digests'])}" for name, m in summary["models"].items()]
     if summary["off_roster_models_ignored"]:
         lines += ["", "Off-roster models in the raw file were ignored: " + ", ".join(summary["off_roster_models_ignored"]) + "."]
     return "\n".join(lines) + "\n"

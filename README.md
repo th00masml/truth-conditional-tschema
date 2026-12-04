@@ -5,12 +5,14 @@
 The research question is in PROBLEM.md and the preregistered design in PREREG.md. Code is in `src/tderiv/`.
 
     PYTHONPATH=src python -m tderiv.fixtures   # regenerate data/tderiv_fixtures.jsonl (must match PREREG.md)
-    python tests/test_tderiv.py                # no MLX needed
-    PYTHONPATH=src python -m tderiv.run        # Apple silicon; runs the preregistered roster
+    python tests/test_tderiv.py                # no model needed
+    PYTHONPATH=src python -m tderiv.run        # needs a local Ollama server with the roster models pulled
     PYTHONPATH=src python -m tderiv.score
     PYTHONPATH=src python -m tderiv.report     # writes outputs/tderiv_summary.json and RESULTS.md
 
-For a smoke test use `python -m tderiv.run --limit 5 --models <any mlx model>`; the report ignores off-roster models and marks an incomplete run invalid. Delete `outputs/tderiv_raw.jsonl` afterwards or pass `--overwrite` on the real run.
+For a smoke test use `python -m tderiv.run --limit 5 --models <any pulled Ollama model>`; the report ignores off-roster models and marks an incomplete run invalid. Delete `outputs/tderiv_raw.jsonl` afterwards or pass `--overwrite` on the real run.
+
+On Windows PowerShell set the path with `$env:PYTHONPATH = "src"` first. `OLLAMA_HOST` is honoured. The benchmark needs only the Python standard library; `requirements.txt` (MLX) is for the first benchmark.
 
 ## First benchmark (superseded)
 

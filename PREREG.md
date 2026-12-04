@@ -31,11 +31,13 @@ Every prompt contains the full axiom set and the same eight example structures (
 
 ## Model roster
 
-1. `mlx-community/Qwen2.5-3B-Instruct-4bit`
-2. `mlx-community/Qwen2.5-7B-Instruct-4bit`
-3. `mlx-community/Meta-Llama-3.1-8B-Instruct-4bit`
+Ollama tags, run through a local Ollama server:
 
-k = 3. Greedy decoding, chat template, at most 96 new tokens, generation stops at the first line break. The first non-empty line of the output is scored.
+1. `qwen2.5:7b-instruct`
+2. `qwen2.5:14b-instruct`
+3. `llama3.1:8b-instruct-q4_K_M`
+
+k = 3. One user message per item through `/api/chat` with the model's default template, temperature 0, seed 20261204, at most 96 new tokens. The first non-empty line of the output is scored. Ollama tags can be re-pointed, so the run records each model's digest from `/api/tags` in every output row, and the report prints the digests.
 
 ## Scoring
 

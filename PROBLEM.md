@@ -71,11 +71,11 @@ Primary metric: correct. The reference derivator, parser and equivalence checker
 
 ## Secondary question (not part of the thesis)
 
-Not implemented. Does a grammar-constrained decode arm (mask over the restricted English grammar for R, not over a closed set of strings) change d? The existing `TSchemaSetConstraint` in `src/constraint.py` is a byte trie over exact strings and cannot express a grammar, so this arm needs a new grammar-aware prefix constraint; only the logits-processor binding in `src/mlx_binding.py` is reusable. It is reported descriptively.
+Not implemented. Does a grammar-constrained decode arm (mask over the restricted English grammar for R, not over a closed set of strings) change d? The existing `TSchemaSetConstraint` in `src/constraint.py` is a byte trie over exact strings and cannot express a grammar. The runner uses Ollama, so the natural route is a llama.cpp GBNF grammar for R. It is reported descriptively.
 
 ## Known risks
 
-- Small models (0.5B, 1.5B) may fail the floor guard. Larger models are needed on the roster; branch `th00masml/friendly-cray-h0vxpc` adds some but is not merged.
+- Small models may fail the floor guard, so the roster in `PREREG.md` starts at 7B.
 - English paraphrase of R must be restricted enough to parse reliably; matcher disagreements above 2% of items invalidate the run.
 - Models may solve novel structures by rewriting to a demonstrated equivalent (e.g. pushing negation inward). That still counts as correct, which is intended: the question is truth-conditional correctness, and derived_form captures the stricter reading.
 

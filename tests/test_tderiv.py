@@ -13,6 +13,7 @@ from tderiv.language import (  # noqa: E402
     NAMES, PREDICATES, All, And, Atom, Not, ParseError, derive, parse_meta, parse_object, show_meta, show_object, t_theorem,
 )
 from tderiv.report import render, summarize  # noqa: E402
+from tderiv.run import run  # noqa: E402
 from tderiv.score import classify  # noqa: E402
 from tderiv.semantics import equivalent, equivalent_naive  # noqa: E402
 from tderiv.stats import bootstrap_drop, model_verdict, thesis_verdict  # noqa: E402
@@ -167,6 +168,57 @@ def test_end_to_end_with_simulated_models():
     incomplete = summarize(rows(a, oracle) + rows(b, oracle)[:-1], ids)
     assert not incomplete["valid"] and incomplete["thesis"] == "invalid run"
     assert "Invalid run" in render(incomplete)
+
+
+def test_run_against_fake_ollama():
+    import tempfile
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    requests = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, payload):
+            body = json.dumps(payload).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            self._send({"models": [{"name": "fake:1", "digest": "abc123"}]})
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            requests.append(request)
+            sentence = request["messages"][0]["content"].rsplit("Sentence: ", 1)[1].split("\n")[0]
+            self._send({"message": {"content": t_theorem(sentence) + "\n"}})
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    host = f"http://127.0.0.1:{server.server_port}"
+    items = generate()[:6]
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "raw.jsonl"
+            run(["fake:1"], items[:3], out, host=host)
+            run(["fake:1"], items, out, host=host)  # resumes: the first three are not asked again
+            rows = [json.loads(line) for line in out.open()]
+            try:
+                run(["absent:1"], items, out, host=host)
+            except SystemExit as error:
+                assert "absent:1" in str(error)
+            else:
+                raise AssertionError("missing model accepted")
+    finally:
+        server.shutdown()
+    assert [r["id"] for r in rows] == [i["id"] for i in items] and len(requests) == 6
+    assert all(r["model_digest"] == "abc123" and classify(r["output"], r["sentence"])["class"] == "correct" for r in rows)
+    assert requests[0]["options"] == {"temperature": 0, "seed": prereg.SEED, "num_predict": prereg.MAX_NEW_TOKENS}
+    assert requests[0]["stream"] is False
 
 
 if __name__ == "__main__":
