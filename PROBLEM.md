@@ -18,15 +18,22 @@ When an LLM is given a finite axiom set for an artificial object language in con
 
 ## What would refute it
 
-For each model that passes the floor guard below, compute d = accuracy(demonstrated structures) − accuracy(novel structures) at operator count 2, with a 95% paired bootstrap CI over items (10,000 resamples, seed fixed in code).
+The model roster is fixed in `PREREG.md` before any run; let k be its size. For each model on the roster that passes the floor guard below, compute d = accuracy(demonstrated structures) − accuracy(novel structures) at operator count 2. The two cells contain different items, so the interval is an unpaired percentile bootstrap: resample items with replacement within each cell independently (10,000 resamples, seed fixed in code). The interval is Bonferroni-adjusted for the roster size, at level 1 − 0.05/k.
 
-- Supported: d ≥ 20 pp and the CI lower bound > 10 pp.
-- Refuted: d < 5 pp and the CI upper bound < 10 pp.
+Per model:
+
+- Supported: the adjusted CI lower bound is ≥ 20 pp.
+- Refuted: d < 5 pp and the adjusted CI upper bound is < 10 pp.
 - Anything else is reported as inconclusive for that model, not rounded toward either side.
 
-The thesis as a whole is supported if it is supported for every model that passes the floor guard, and refuted if it is refuted for at least one such model. If fewer than two models pass the floor guard, the run is inconclusive.
+Thesis as a whole, rules applied in this order:
 
-Floor guard: a model with accuracy below 50% on demonstrated structures at operator count 2 is excluded, because a floor leaves no room for a drop. Excluded models are reported with their numbers.
+1. If fewer than two roster models pass the floor guard, the run is inconclusive.
+2. Otherwise, if at least one eligible model is refuted, the thesis is refuted.
+3. Otherwise, if every eligible model is supported, the thesis is supported.
+4. Otherwise the run is inconclusive.
+
+Floor guard: a model with accuracy below 50% on demonstrated structures at operator count 2 is excluded, because a floor leaves no room for a drop. Excluded models are reported with their numbers. Models cannot be added to or removed from the roster after the first run.
 
 ## Object language
 
@@ -48,7 +55,7 @@ Operator count is the number of occurrences of `ne`, `ka` and `pantu`.
 - Novel (count 2): structures built from the same operators in arrangements never shown, e.g. `ne (P(a) ka Q(b))`, `pantu x ne P(x)`, `ne pantu x P(x)`.
 - Count 1 items are included as a sanity check and are not part of the test.
 
-The partition of structures into demonstrated and novel is fixed in a committed `PREREG.md` before any model is run, and so are the item counts (target: 120 items per cell).
+`PREREG.md` does not exist yet. It must be committed before any model is run under this thesis, and it fixes the partition of structures into demonstrated and novel, the item counts (target: 120 items per cell) and the model roster.
 
 ## Scoring
 
@@ -59,15 +66,15 @@ The output must have the form `"S" is true iff R`, where S is the target sentenc
 - wrong: parses, but not equivalent.
 - malformed: does not parse or the left-hand side is not the target sentence.
 
-Primary metric: correct. The reference derivator, parser and equivalence checker are deterministic code with their own unit tests, and a matcher-disagreement count is reported as before.
+Primary metric: correct. The reference derivator, parser and equivalence checker are planned work: they will be deterministic code with their own unit tests, and a matcher-disagreement count will be reported as before.
 
 ## Secondary question (not part of the thesis)
 
-Does a grammar-constrained decode arm (mask over the restricted English grammar for R, not over a closed set of strings) change d? This reuses the constraint machinery in `src/constraint.py` and `src/mlx_binding.py`. It is reported descriptively.
+Does a grammar-constrained decode arm (mask over the restricted English grammar for R, not over a closed set of strings) change d? The existing `TSchemaSetConstraint` in `src/constraint.py` is a byte trie over exact strings and cannot express a grammar, so this arm needs a new grammar-aware prefix constraint; only the logits-processor binding in `src/mlx_binding.py` is reusable. It is reported descriptively.
 
 ## Known risks
 
-- Small models (0.5B, 1.5B) may fail the floor guard. Larger models are needed; branch `th00masml/friendly-cray-h0vxpc` adds some but is not merged.
+- Small models (0.5B, 1.5B) may fail the floor guard. Larger models are needed on the roster; branch `th00masml/friendly-cray-h0vxpc` adds some but is not merged.
 - English paraphrase of R must be restricted enough to parse reliably; matcher disagreements above 2% of items invalidate the run.
 - Models may solve novel structures by rewriting to a demonstrated equivalent (e.g. pushing negation inward). That still counts as correct, which is intended: the question is truth-conditional correctness, and derived_form captures the stricter reading.
 
