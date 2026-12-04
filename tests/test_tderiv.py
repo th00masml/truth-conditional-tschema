@@ -195,19 +195,23 @@ def test_end_to_end_with_simulated_models():
     oracle = lambda item: item["gold"]
     pattern_matcher = lambda item: item["gold"] if item["cell"] != "novel" else f'"{item["sentence"]}" is true iff snow is white.'
     a, b, c = prereg.MODEL_ROSTER
-    refuted = summarize(rows(a, oracle) + rows(b, oracle) + rows(c, oracle), text)
+    good = {model: rows(model, oracle) for model in (a, b, c)}
+    refuted = summarize(good[a] + good[b] + good[c], text)
     assert refuted["valid"] and refuted["thesis"] == "refuted"
     supported = summarize(rows(a, pattern_matcher) + rows(b, pattern_matcher) + rows(c, lambda item: ""), text)
     assert supported["thesis"] == "supported" and supported["models"][c]["verdict"] == "excluded"
     assert supported["models"][a]["novel_accuracy"] == 0 and "supported" in render(supported)
-    assert "prompt" not in rows(a, oracle)[0]
-    incomplete = summarize(rows(a, oracle) + rows(b, oracle)[:-1] + rows(c, oracle), text)
+    assert "prompt" not in good[a][0]
+    incomplete = summarize(good[a] + good[b][:-1] + good[c], text)
     assert not incomplete["valid"] and incomplete["thesis"] == "invalid run"
     assert "Invalid run" in render(incomplete)
-    everyone = lambda **kw: rows(a, oracle, **kw) + rows(b, oracle) + rows(c, oracle)
-    assert "different fixtures" in summarize(everyone(sha="old"), text)["problems"][0]
+    def everyone(**changes):
+        return [row | changes for row in good[a]] + good[b] + good[c]
+
+    assert "different fixtures" in summarize(everyone(fixtures_sha256="old"), text)["problems"][0]
+    assert "different fixtures" in summarize(everyone(cell="novel"), text)["problems"][0]
     assert "digest" in summarize(everyone(model_digest=""), text)["problems"][0]
-    assert "digest" in summarize(everyone()[:-1] + rows(c, oracle, model_digest="d2")[-1:], text)["problems"][0]
+    assert "digest" in summarize(everyone()[:-1] + [good[c][-1] | {"model_digest": "d2"}], text)["problems"][0]
     assert "preregistered hash" in summarize(everyone(), text.replace("snow", "sn0w"))["problems"][0]
     assert not summarize(everyone(), text, truncated=True)["valid"]
 

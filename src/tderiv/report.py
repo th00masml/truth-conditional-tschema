@@ -23,7 +23,8 @@ def score_rows(rows: list[dict]) -> list[dict]:
 
 def summarize(rows: list[dict], fixtures_text: str, truncated: bool = False) -> dict:
     fixtures_sha = digest(fixtures_text)
-    expected_ids = {json.loads(line)["id"] for line in fixtures_text.splitlines()}
+    fixtures = {item["id"]: item for item in map(json.loads, fixtures_text.splitlines())}
+    expected_ids = set(fixtures)
     by_model = defaultdict(list)
     for row in rows:
         by_model[row["model"]].append(row)
@@ -38,8 +39,11 @@ def summarize(rows: list[dict], fixtures_text: str, truncated: bool = False) -> 
         if {r["id"] for r in mine} != expected_ids or len(mine) != len(expected_ids):
             problems.append(f"{model}: expected {len(expected_ids)} items, found {len(mine)}")
             continue
-        if any(r.get("fixtures_sha256") != fixtures_sha for r in mine):
+        if any(r.get("fixtures_sha256") != fixtures_sha for r in mine) or any(
+            r[field] != fixtures[r["id"]][field] for r in mine for field in ("sentence", "cell", "structure")
+        ):
             problems.append(f"{model}: outputs were produced for different fixtures")
+            continue
         digests = sorted({r.get("model_digest", "") for r in mine})
         if len(digests) != 1 or not digests[0]:
             problems.append(f"{model}: outputs do not come from one recorded model digest")
