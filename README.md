@@ -1,5 +1,7 @@
 # Truth-Conditional T-Schema Benchmark
 
+> The research question has changed: see PROBLEM.md (compositional T-theorem derivation from a finite axiom set). The code below still implements the first, superseded benchmark.
+
 This project evaluates whether local LLMs generate canonical T-sentences:
 
 "P" is true iff P.
