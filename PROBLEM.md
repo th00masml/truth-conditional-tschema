@@ -1,6 +1,6 @@
 # Problem: Compositional T-theorem derivation from a finite axiom set
 
-Status: thesis chosen 2026-12-04. Not yet implemented; the code in `src/` still implements the superseded benchmark described at the end of this file.
+Status: thesis chosen 2026-12-04. Items, derivator, scorer and decision rule are implemented in `src/tderiv/` and preregistered in `PREREG.md`. No model has been run yet. The flat modules in `src/` implement the superseded benchmark described at the end of this file.
 
 ## Why the old question was replaced
 
@@ -40,7 +40,7 @@ Floor guard: a model with accuracy below 50% on demonstrated structures at opera
 Lexicon (artificial words, so the right-hand side cannot be produced by copying):
 
 - Names: 6 names, each with a reference axiom, e.g. `Ref("nol") = snow`.
-- One-place predicates: 6, each with a satisfaction axiom, e.g. `s satisfies "zar" t iff Ref_s(t) is white`.
+- One-place predicates: 15, each with a satisfaction axiom, e.g. `s satisfies "zar" t iff Ref_s(t) is white`.
 - Connectives: negation `ne φ`, conjunction `φ ka ψ`.
 - Quantifier: `pantu x φ` (universal), with variables `x`, `y` and the standard satisfaction clause over sequences.
 - Domain: finite, fixed in the prompt, so every T-theorem's right-hand side has a decidable truth value in every model.
@@ -51,30 +51,31 @@ The axiom set is printed in full in every prompt and is identical across items. 
 
 Operator count is the number of occurrences of `ne`, `ka` and `pantu`.
 
-- Demonstrated (count 2): e.g. `ne ne P(a)`, `P(a) ka ne Q(b)`, `pantu x (P(x) ka Q(x))`.
-- Novel (count 2): structures built from the same operators in arrangements never shown, e.g. `ne (P(a) ka Q(b))`, `pantu x ne P(x)`, `ne pantu x P(x)`.
-- Count 1 items are included as a sanity check and are not part of the test.
+- Demonstrated (count 2): `ne ne P(a)`, `ne P(a) ka Q(b)`, `P(a) ka ne Q(b)`, `pantu v (P(v) ka Q(v))`.
+- Novel (count 2): the same operators in arrangements never shown: `ne (P(a) ka Q(b))`, `pantu v ne P(v)`, `ne pantu v P(v)`, `P(a) ka pantu v Q(v)`.
+- Count 0 and 1 items are included as a sanity check and are not part of the test.
 
-`PREREG.md` does not exist yet. It must be committed before any model is run under this thesis, and it fixes the partition of structures into demonstrated and novel, the item counts (target: 120 items per cell) and the model roster.
+`PREREG.md` fixes the partition, the item counts (30 per structure, 120 per cell), the fixture file hash and the model roster. The lexicon has 15 predicates rather than 6 so that the one-predicate quantified structures have 30 distinct sentences each.
 
 ## Scoring
 
-The output must have the form `"S" is true iff R`, where S is the target sentence and R is an English sentence in a restricted grammar that a parser maps to a first-order formula over the domain.
+The output must have the form `"S" is true iff R`, where S is the target sentence and R is an English sentence in a restricted grammar that a parser maps to a first-order formula over the domain. The grammar is richer than the object language (it also has "or", "for some" and "is not"), so that an equivalent rewrite such as a De Morgan form can be stated.
 
 - correct: R is logically equivalent to the derived truth condition, checked by enumerating all models over the finite domain.
 - derived_form: correct and structurally identical to the output of the reference derivator (reported separately; this is the Davidsonian canonical-proof reading, and the gap between correct and derived_form is itself informative).
 - wrong: parses, but not equivalent.
-- malformed: does not parse or the left-hand side is not the target sentence.
+- wrong also covers a condition with a free variable, e.g. a quantifier whose scope was not parenthesised.
+- malformed: does not parse, the left-hand side is not the target sentence, or the condition mentions more than 18 adjective-thing facts (the equivalence checkers' limit; a derived condition needs at most 12).
 
-Primary metric: correct. The reference derivator, parser and equivalence checker are planned work: they will be deterministic code with their own unit tests, and a matcher-disagreement count will be reported as before.
+Primary metric: correct. The reference derivator, parser and equivalence checker are deterministic code with unit tests (`tests/test_tderiv.py`). Equivalence is checked twice, by a bitset truth table and by naive enumeration, and the disagreement count is reported.
 
 ## Secondary question (not part of the thesis)
 
-Does a grammar-constrained decode arm (mask over the restricted English grammar for R, not over a closed set of strings) change d? The existing `TSchemaSetConstraint` in `src/constraint.py` is a byte trie over exact strings and cannot express a grammar, so this arm needs a new grammar-aware prefix constraint; only the logits-processor binding in `src/mlx_binding.py` is reusable. It is reported descriptively.
+Not implemented. Does a grammar-constrained decode arm (mask over the restricted English grammar for R, not over a closed set of strings) change d? The existing `TSchemaSetConstraint` in `src/constraint.py` is a byte trie over exact strings and cannot express a grammar. The runner uses Ollama, so the natural route is a llama.cpp GBNF grammar for R. It is reported descriptively.
 
 ## Known risks
 
-- Small models (0.5B, 1.5B) may fail the floor guard. Larger models are needed on the roster; branch `th00masml/friendly-cray-h0vxpc` adds some but is not merged.
+- Small models may fail the floor guard, so the roster in `PREREG.md` starts at 7B.
 - English paraphrase of R must be restricted enough to parse reliably; matcher disagreements above 2% of items invalidate the run.
 - Models may solve novel structures by rewriting to a demonstrated equivalent (e.g. pushing negation inward). That still counts as correct, which is intended: the question is truth-conditional correctness, and derived_form captures the stricter reading.
 
