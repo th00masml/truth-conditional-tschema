@@ -1,6 +1,20 @@
 # Truth-Conditional T-Schema Benchmark
 
-> The research question has changed: see PROBLEM.md (compositional T-theorem derivation from a finite axiom set). The code below still implements the first, superseded benchmark.
+## Current benchmark: compositional T-theorem derivation
+
+The research question is in PROBLEM.md and the preregistered design in PREREG.md. Code is in `src/tderiv/`.
+
+    PYTHONPATH=src python -m tderiv.fixtures   # regenerate data/tderiv_fixtures.jsonl (must match PREREG.md)
+    python tests/test_tderiv.py                # no MLX needed
+    PYTHONPATH=src python -m tderiv.run        # Apple silicon; runs the preregistered roster
+    PYTHONPATH=src python -m tderiv.score
+    PYTHONPATH=src python -m tderiv.report     # writes outputs/tderiv_summary.json and RESULTS.md
+
+For a smoke test use `python -m tderiv.run --limit 5 --models <any mlx model>`; the report ignores off-roster models and marks an incomplete run invalid. Delete `outputs/tderiv_raw.jsonl` afterwards or pass `--overwrite` on the real run.
+
+## First benchmark (superseded)
+
+The rest of this file and the flat modules in `src/` describe the first benchmark. RESULTS.md still holds its invalid run until `tderiv.report` overwrites it.
 
 This project evaluates whether local LLMs generate canonical T-sentences:
 
