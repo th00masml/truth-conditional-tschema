@@ -12,10 +12,11 @@ from tderiv.fixtures import OUT, digest, generate, serialize  # noqa: E402
 from tderiv.language import (  # noqa: E402
     NAMES, PREDICATES, All, And, Atom, Not, ParseError, derive, parse_meta, parse_object, show_meta, show_object, t_theorem,
 )
-from tderiv.report import render, summarize  # noqa: E402
+from tderiv.rawfile import read_rows  # noqa: E402
+from tderiv.report import render, score_rows, summarize  # noqa: E402
 from tderiv.run import run  # noqa: E402
 from tderiv.score import classify  # noqa: E402
-from tderiv.semantics import equivalent, equivalent_naive  # noqa: E402
+from tderiv.semantics import MAX_FACTS, equivalent, equivalent_naive  # noqa: E402
 from tderiv.stats import bootstrap_drop, model_verdict, thesis_verdict  # noqa: E402
 
 
@@ -76,6 +77,26 @@ def test_equivalence_agrees_with_naive_checker():
     assert verdicts == {True, False}
 
 
+def test_nested_quantifiers_are_cheap():
+    import time
+
+    deep = "for every x, for some y, " * 12 + "(x is white and y is green)"
+    started = time.perf_counter()
+    assert equivalent(parse_meta(deep), parse_meta(deep))
+    assert equivalent_naive(parse_meta(deep), parse_meta("for every x, for some y, (x is white and y is green)"))
+    s = "pantu x zar(x)"
+    assert classify(f'"{s}" is true iff ' + "for every x, " * 20 + "x is white.", s)["class"] == "correct"
+    assert time.perf_counter() - started < 20
+
+
+def test_fact_limit():
+    s = "pantu x zar(x)"
+    adjectives = list(PREDICATES.values())
+    wide = " and ".join(f"(for every x, x is {adj})" for adj in adjectives[: MAX_FACTS // 6 + 1])
+    result = classify(f'"{s}" is true iff {wide}.', s)
+    assert result["class"] == "malformed" and "facts" in result["reason"]
+
+
 def test_classify():
     s = "ne (zar(nol) ka mik(bir))"
     gold = t_theorem(s)
@@ -117,7 +138,22 @@ def test_fixtures_match_prereg():
 
 def test_prereg_document_in_sync():
     text = (ROOT / "PREREG.md").read_text()
-    assert digest(OUT.read_text()) in text
+    assert digest(OUT.read_text()) == prereg.FIXTURES_SHA256 and prereg.FIXTURES_SHA256 in text
+    k = len(prereg.MODEL_ROSTER)
+    for phrase in [
+        f"{prereg.ITEMS_PER_STRUCTURE} items per structure",
+        f"{prereg.SANITY_ITEMS_PER_STRUCTURE} per structure in the sanity cell",
+        f"k = {k}.",
+        f"at most {prereg.MAX_NEW_TOKENS} new tokens",
+        f"{prereg.BOOTSTRAP_RESAMPLES:,} resamples",
+        f"level 1 \u2212 {prereg.FAMILY_ALPHA}/{k}",
+        f"demonstrated accuracy below {prereg.FLOOR:.2f}",
+        f"interval lower bound \u2265 {prereg.SUPPORT_LOWER_PP:g}.",
+        f"d < {prereg.REFUTE_POINT_PP:g} and interval upper bound < {prereg.REFUTE_UPPER_PP:g}.",
+        f"more than {prereg.MAX_MATCHER_DISAGREEMENT:.0%} of a model's items",
+        f"more than {MAX_FACTS} adjective-thing facts",
+    ]:
+        assert phrase in text, phrase
     for model in prereg.MODEL_ROSTER:
         assert model in text
     for template in {**prereg.DEMONSTRATED, **prereg.NOVEL}.values():
@@ -148,26 +184,32 @@ def test_bootstrap_and_decision_rule():
 
 def test_end_to_end_with_simulated_models():
     items = generate()
-    ids = {item["id"] for item in items}
+    text = serialize(items)
 
-    def rows(model, answer):
-        out = []
-        for item in items:
-            row = {k: v for k, v in item.items() if k != "prompt"} | {"model": model, "output": answer(item)}
-            out.append(row | classify(row["output"], row["sentence"]))
-        return out
+    def rows(model, answer, sha=prereg.FIXTURES_SHA256, model_digest="d1"):
+        return score_rows([
+            item | {"model": model, "model_digest": model_digest, "fixtures_sha256": sha, "output": answer(item)}
+            for item in items
+        ])
 
     oracle = lambda item: item["gold"]
     pattern_matcher = lambda item: item["gold"] if item["cell"] != "novel" else f'"{item["sentence"]}" is true iff snow is white.'
     a, b, c = prereg.MODEL_ROSTER
-    refuted = summarize(rows(a, oracle) + rows(b, oracle) + rows(c, oracle), ids)
+    refuted = summarize(rows(a, oracle) + rows(b, oracle) + rows(c, oracle), text)
     assert refuted["valid"] and refuted["thesis"] == "refuted"
-    supported = summarize(rows(a, pattern_matcher) + rows(b, pattern_matcher) + rows(c, lambda item: ""), ids)
+    supported = summarize(rows(a, pattern_matcher) + rows(b, pattern_matcher) + rows(c, lambda item: ""), text)
     assert supported["thesis"] == "supported" and supported["models"][c]["verdict"] == "excluded"
     assert supported["models"][a]["novel_accuracy"] == 0 and "supported" in render(supported)
-    incomplete = summarize(rows(a, oracle) + rows(b, oracle)[:-1], ids)
+    assert "prompt" not in rows(a, oracle)[0]
+    incomplete = summarize(rows(a, oracle) + rows(b, oracle)[:-1] + rows(c, oracle), text)
     assert not incomplete["valid"] and incomplete["thesis"] == "invalid run"
     assert "Invalid run" in render(incomplete)
+    everyone = lambda **kw: rows(a, oracle, **kw) + rows(b, oracle) + rows(c, oracle)
+    assert "different fixtures" in summarize(everyone(sha="old"), text)["problems"][0]
+    assert "digest" in summarize(everyone(model_digest=""), text)["problems"][0]
+    assert "digest" in summarize(everyone()[:-1] + rows(c, oracle, model_digest="d2")[-1:], text)["problems"][0]
+    assert "preregistered hash" in summarize(everyone(), text.replace("snow", "sn0w"))["problems"][0]
+    assert not summarize(everyone(), text, truncated=True)["valid"]
 
 
 def test_run_against_fake_ollama():
@@ -204,18 +246,29 @@ def test_run_against_fake_ollama():
     try:
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder) / "raw.jsonl"
-            run(["fake:1"], items[:3], out, host=host)
-            run(["fake:1"], items, out, host=host)  # resumes: the first three are not asked again
-            rows = [json.loads(line) for line in out.open()]
-            try:
-                run(["absent:1"], items, out, host=host)
-            except SystemExit as error:
-                assert "absent:1" in str(error)
-            else:
-                raise AssertionError("missing model accepted")
+            def refused(needle, *args, **kwargs):
+                try:
+                    run(*args, **kwargs)
+                except SystemExit as error:
+                    assert needle in str(error), error
+                else:
+                    raise AssertionError(f"not refused: {needle}")
+
+            run(["fake:1", "fake:1"], items[:3], out, "sha", host=host)  # a repeated model is asked once
+            with out.open("a") as handle:
+                handle.write('{"model": "fake:1", "id": "tderiv_00')  # interrupted write
+            assert read_rows(out)[1]
+            run(["fake:1"], items, out, "sha", host=host)  # repairs the tail, asks only the missing three
+            rows, truncated = read_rows(out)
+            assert not truncated
+            refused("absent:1", ["absent:1"], items, out, "sha", host=host)
+            refused("different fixtures", ["fake:1"], items, out, "other", host=host)
+            out.write_text(out.read_text().replace("abc123", "zzz999"))
+            refused("different digest", ["fake:1"], items, out, "sha", host=host)
     finally:
         server.shutdown()
     assert [r["id"] for r in rows] == [i["id"] for i in items] and len(requests) == 6
+    assert all(r["fixtures_sha256"] == "sha" for r in rows)
     assert all(r["model_digest"] == "abc123" and classify(r["output"], r["sentence"])["class"] == "correct" for r in rows)
     assert requests[0]["options"] == {"temperature": 0, "seed": prereg.SEED, "num_predict": prereg.MAX_NEW_TOKENS}
     assert requests[0]["stream"] is False

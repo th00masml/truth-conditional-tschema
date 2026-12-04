@@ -1,4 +1,4 @@
-"""Apply the decision rule to scored outputs and write RESULTS.md."""
+"""Score raw outputs, apply the decision rule, write RESULTS.md."""
 from __future__ import annotations
 
 import json
@@ -7,25 +7,42 @@ from pathlib import Path
 
 from . import prereg
 from .fixtures import OUT as FIXTURES, digest
-from .score import SCORED
+from .rawfile import dump_rows, read_rows, write_atomically
+from .score import RAW, classify
 from .stats import model_verdict, thesis_verdict
 
 ROOT = Path(__file__).resolve().parents[2]
+SCORED = ROOT / "outputs" / "tderiv_scored.jsonl"
 SUMMARY = ROOT / "outputs" / "tderiv_summary.json"
 RESULTS = ROOT / "RESULTS.md"
 
 
-def summarize(rows: list[dict], expected_ids: set[str]) -> dict:
+def score_rows(rows: list[dict]) -> list[dict]:
+    return [{k: v for k, v in row.items() if k != "prompt"} | classify(row["output"], row["sentence"]) for row in rows]
+
+
+def summarize(rows: list[dict], fixtures_text: str, truncated: bool = False) -> dict:
+    fixtures_sha = digest(fixtures_text)
+    expected_ids = {json.loads(line)["id"] for line in fixtures_text.splitlines()}
     by_model = defaultdict(list)
     for row in rows:
         by_model[row["model"]].append(row)
     problems = []
+    if fixtures_sha != prereg.FIXTURES_SHA256:
+        problems.append("the fixture file does not match the preregistered hash")
+    if truncated:
+        problems.append("the raw file ends in an incomplete record")
     models = {}
     for model in prereg.MODEL_ROSTER:
         mine = by_model.get(model, [])
         if {r["id"] for r in mine} != expected_ids or len(mine) != len(expected_ids):
             problems.append(f"{model}: expected {len(expected_ids)} items, found {len(mine)}")
             continue
+        if any(r.get("fixtures_sha256") != fixtures_sha for r in mine):
+            problems.append(f"{model}: outputs were produced for different fixtures")
+        digests = sorted({r.get("model_digest", "") for r in mine})
+        if len(digests) != 1 or not digests[0]:
+            problems.append(f"{model}: outputs do not come from one recorded model digest")
         cells = defaultdict(list)
         structures = defaultdict(list)
         for row in mine:
@@ -40,12 +57,13 @@ def summarize(rows: list[dict], expected_ids: set[str]) -> dict:
             "classes": dict(Counter(r["class"] for r in scored)),
             "derived_form": sum(r["derived_form"] for r in scored),
             "matcher_disagreements": sum(r["matcher_disagreement"] for r in mine),
-            "digests": sorted({r.get("model_digest", "") for r in mine}),
+            "digests": digests,
             "by_structure": {name: sum(values) / len(values) for name, values in sorted(structures.items())},
         }
     extra = sorted(set(by_model) - set(prereg.MODEL_ROSTER))
     valid = not problems
     return {
+        "fixtures_sha256": fixtures_sha,
         "valid": valid,
         "problems": problems,
         "off_roster_models_ignored": extra,
@@ -81,14 +99,15 @@ def render(summary: dict) -> str:
 
 
 def main() -> None:
-    if not SCORED.exists():
-        raise SystemExit("Run tderiv.score first.")
-    rows = [json.loads(line) for line in SCORED.open()]
-    fixtures_text = FIXTURES.read_text()
-    expected = {json.loads(line)["id"] for line in fixtures_text.splitlines()}
-    summary = summarize(rows, expected) | {"fixtures_sha256": digest(fixtures_text)}
-    SUMMARY.write_text(json.dumps(summary, indent=2) + "\n")
-    RESULTS.write_text(render(summary))
+    if not RAW.exists():
+        raise SystemExit("Run tderiv.run first.")
+    rows, truncated = read_rows(RAW)
+    scored = score_rows(rows)
+    summary = summarize(scored, FIXTURES.read_text(), truncated)
+    # Everything is computed from the raw file in one pass; the three outputs are replaced together at the end.
+    write_atomically(SCORED, dump_rows(scored))
+    write_atomically(SUMMARY, json.dumps(summary, indent=2) + "\n")
+    write_atomically(RESULTS, render(summary))
     print(f"thesis: {summary['thesis']}")
 
 

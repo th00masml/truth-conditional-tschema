@@ -11,7 +11,7 @@ from itertools import product
 
 from .language import DOMAIN, VARIABLES, All, And, Atom, Not, Or, Some
 
-MAX_FACTS = 24  # 2**24 interpretations of the relevant facts is the largest table built
+MAX_FACTS = 18  # every accepted condition is also checked by naive enumeration of 2**18 interpretations
 
 
 class FreeVariable(ValueError):
@@ -54,19 +54,32 @@ def _check(a, b) -> list[tuple[str, str]]:
     return relevant
 
 
-def _table(node, env: dict, columns: dict, full: int) -> int:
+def _memo_key(node, env: dict, free: dict) -> tuple:
+    """A node's value depends only on its free variables, so nested quantifiers
+    are evaluated at most once per assignment to those (at most two) variables."""
+    if id(node) not in free:
+        free[id(node)] = sorted(free_variables(node))
+    return (id(node), *(env.get(var) for var in free[id(node)]))
+
+
+def _table(node, env: dict, columns: dict, full: int, memo: dict, free: dict) -> int:
     if isinstance(node, Atom):
         return columns[(node.pred, env.get(node.term, node.term))]
+    key = _memo_key(node, env, free)
+    if key in memo:
+        return memo[key]
     if isinstance(node, Not):
-        return full & ~_table(node.body, env, columns, full)
-    if isinstance(node, And):
-        return _table(node.left, env, columns, full) & _table(node.right, env, columns, full)
-    if isinstance(node, Or):
-        return _table(node.left, env, columns, full) | _table(node.right, env, columns, full)
-    tables = [_table(node.body, {**env, node.var: thing}, columns, full) for thing in DOMAIN]
-    result = full if isinstance(node, All) else 0
-    for table in tables:
-        result = result & table if isinstance(node, All) else result | table
+        result = full & ~_table(node.body, env, columns, full, memo, free)
+    elif isinstance(node, And):
+        result = _table(node.left, env, columns, full, memo, free) & _table(node.right, env, columns, full, memo, free)
+    elif isinstance(node, Or):
+        result = _table(node.left, env, columns, full, memo, free) | _table(node.right, env, columns, full, memo, free)
+    else:
+        result = full if isinstance(node, All) else 0
+        for thing in DOMAIN:
+            table = _table(node.body, {**env, node.var: thing}, columns, full, memo, free)
+            result = result & table if isinstance(node, All) else result | table
+    memo[key] = result
     return result
 
 
@@ -76,27 +89,34 @@ def equivalent(a, b) -> bool:
     full = (1 << rows) - 1
     # Column i is the set of rows (interpretations) in which fact i holds.
     columns = {fact: full // ((1 << (1 << i)) + 1) << (1 << i) for i, fact in enumerate(relevant)}
-    return _table(a, {}, columns, full) == _table(b, {}, columns, full)
+    return _table(a, {}, columns, full, {}, {}) == _table(b, {}, columns, full, {}, {})
 
 
-def holds(node, world: dict, env: dict | None = None) -> bool:
+def holds(node, world: dict, env: dict | None = None, memo: dict | None = None, free: dict | None = None) -> bool:
     env = env or {}
+    memo = {} if memo is None else memo
+    free = {} if free is None else free
     if isinstance(node, Atom):
         return world[(node.pred, env.get(node.term, node.term))]
-    if isinstance(node, Not):
-        return not holds(node.body, world, env)
-    if isinstance(node, And):
-        return holds(node.left, world, env) and holds(node.right, world, env)
-    if isinstance(node, Or):
-        return holds(node.left, world, env) or holds(node.right, world, env)
-    results = (holds(node.body, world, {**env, node.var: thing}) for thing in DOMAIN)
-    return all(results) if isinstance(node, All) else any(results)
+    key = _memo_key(node, env, free)
+    if key not in memo:
+        if isinstance(node, Not):
+            memo[key] = not holds(node.body, world, env, memo, free)
+        elif isinstance(node, And):
+            memo[key] = holds(node.left, world, env, memo, free) and holds(node.right, world, env, memo, free)
+        elif isinstance(node, Or):
+            memo[key] = holds(node.left, world, env, memo, free) or holds(node.right, world, env, memo, free)
+        else:
+            results = [holds(node.body, world, {**env, node.var: thing}, memo, free) for thing in DOMAIN]
+            memo[key] = all(results) if isinstance(node, All) else any(results)
+    return memo[key]
 
 
 def equivalent_naive(a, b) -> bool:
     relevant = _check(a, b)
+    free: dict = {}
     for values in product((False, True), repeat=len(relevant)):
         world = dict(zip(relevant, values))
-        if holds(a, world) != holds(b, world):
+        if holds(a, world, free=free) != holds(b, world, free=free):
             return False
     return True

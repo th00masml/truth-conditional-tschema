@@ -65,7 +65,7 @@ The output must have the form `"S" is true iff R`, where S is the target sentenc
 - derived_form: correct and structurally identical to the output of the reference derivator (reported separately; this is the Davidsonian canonical-proof reading, and the gap between correct and derived_form is itself informative).
 - wrong: parses, but not equivalent.
 - wrong also covers a condition with a free variable, e.g. a quantifier whose scope was not parenthesised.
-- malformed: does not parse, the left-hand side is not the target sentence, or the condition mentions more than 24 adjective-thing facts (the equivalence checker's limit; a derived condition needs at most 12).
+- malformed: does not parse, the left-hand side is not the target sentence, or the condition mentions more than 18 adjective-thing facts (the equivalence checkers' limit; a derived condition needs at most 12).
 
 Primary metric: correct. The reference derivator, parser and equivalence checker are deterministic code with unit tests (`tests/test_tderiv.py`). Equivalence is checked twice, by a bitset truth table and by naive enumeration, and the disagreement count is reported.
 

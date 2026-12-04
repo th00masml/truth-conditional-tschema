@@ -1,19 +1,16 @@
 """Classify model outputs against the derived truth condition."""
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 
 from .language import ParseError, derive, parse_meta, parse_object
-from .semantics import MAX_FACTS, FreeVariable, TooLarge, equivalent, equivalent_naive, facts
+from .semantics import MAX_FACTS, FreeVariable, TooLarge, equivalent, equivalent_naive
 
 ROOT = Path(__file__).resolve().parents[2]
 RAW = ROOT / "outputs" / "tderiv_raw.jsonl"
-SCORED = ROOT / "outputs" / "tderiv_scored.jsonl"
 
 _SHAPE = re.compile(r'^"(?P<lhs>[^"]*)"\s+is\s+true\s+iff\s+(?P<rhs>.+?)\s*\.?\s*$', re.IGNORECASE)
-NAIVE_LIMIT = 12  # cross-check with the naive checker up to 2**12 interpretations
 
 
 def _normalize(text: str) -> str:
@@ -42,26 +39,7 @@ def classify(output: str, sentence: str) -> dict:
         return result | {"class": "wrong", "reason": "free variable"}
     except TooLarge:
         return result | {"reason": f"condition mentions more than {MAX_FACTS} facts"}
-    if len(facts(gold) | facts(answer)) <= NAIVE_LIMIT:
-        result["matcher_disagreement"] = equivalent_naive(gold, answer) != same
+    result["matcher_disagreement"] = equivalent_naive(gold, answer) != same
     if not same:
         return result | {"class": "wrong", "reason": "not equivalent"}
     return result | {"class": "correct", "derived_form": answer == gold}
-
-
-def main() -> None:
-    if not RAW.exists():
-        raise SystemExit("Run tderiv.run first.")
-    with RAW.open() as source, SCORED.open("w") as target:
-        count = 0
-        for line in source:
-            row = json.loads(line)
-            row.pop("prompt", None)
-            row.update(classify(row["output"], row["sentence"]))
-            target.write(json.dumps(row) + "\n")
-            count += 1
-    print(f"scored {count} rows")
-
-
-if __name__ == "__main__":
-    main()
